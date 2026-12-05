@@ -16,12 +16,12 @@ swift build -c release $ARCH_FLAGS
 BIN_DIR=$(swift build -c release $ARCH_FLAGS --show-bin-path)
 
 echo "Packaging app bundle from $BIN_DIR..."
-rm -rf build/FoxCapture.app
-mkdir -p build/FoxCapture.app/Contents/{MacOS,Resources}
-cp "$BIN_DIR/FoxCapture" build/FoxCapture.app/Contents/MacOS/
-cp FoxCapture/Info.plist build/FoxCapture.app/Contents/
+rm -rf build/FoxCapture2.app
+mkdir -p build/FoxCapture2.app/Contents/{MacOS,Resources}
+cp "$BIN_DIR/FoxCapture" build/FoxCapture2.app/Contents/MacOS/
+cp FoxCapture/Info.plist build/FoxCapture2.app/Contents/
 if [ -f AppIcon.icns ]; then
-    cp AppIcon.icns build/FoxCapture.app/Contents/Resources/
+    cp AppIcon.icns build/FoxCapture2.app/Contents/Resources/
 fi
 
 echo "Signing..."
@@ -31,10 +31,10 @@ echo "Signing..."
 IDENTITY="${FOX_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' 'NR==1 {print $2}' || true)}"
 if [ -n "$IDENTITY" ]; then
     echo "Signing with identity: $IDENTITY"
-    codesign --force --sign "$IDENTITY" build/FoxCapture.app
+    codesign --force --sign "$IDENTITY" build/FoxCapture2.app
 else
     echo "warning: no codesigning identity found; ad-hoc signing (permissions will reset on every rebuild)"
-    codesign --force --sign - build/FoxCapture.app
+    codesign --force --sign - build/FoxCapture2.app
 fi
 
-echo "Done! App is at build/FoxCapture.app"
+echo "Done! App is at build/FoxCapture2.app"
