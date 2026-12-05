@@ -12,7 +12,7 @@ let package = Package(
         .executableTarget(
             name: "FoxCapture2",
             dependencies: ["FoxCaptureCore"],
-            path: "FoxCapture2",
+            path: "FoxCapture",
             exclude: ["Info.plist"]
         ),
         .testTarget(
