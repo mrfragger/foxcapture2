@@ -27,7 +27,7 @@ jobs:
         run: FOX_ARCHS="arm64 x86_64" ./build.sh
 
       - name: Verify architectures
-        run: lipo -info build/FoxCapture.app/Contents/MacOS/FoxCapture
+        run: lipo -info build/FoxCapture2.app/Contents/MacOS/FoxCapture2
 
       - name: Create DMG
         env:
@@ -37,7 +37,7 @@ jobs:
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FoxCapture-dmg
+          name: FoxCapture2-dmg
           path: build/*.dmg
 
       - name: Attach DMG to release
