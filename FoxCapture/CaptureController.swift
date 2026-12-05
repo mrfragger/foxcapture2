@@ -23,7 +23,9 @@ final class CaptureController: NSObject, ObservableObject {
         case webcam(NSScreen)
     }
 
-    @Published var state: State = .idle
+    @Published var state: State = .idle {
+        didSet { syncVolumeKeys() }
+    }
     @Published var elapsed: TimeInterval = 0
     @Published var errorMessage: String?
     @Published var captures: [Capture] = []
@@ -49,6 +51,7 @@ final class CaptureController: NSObject, ObservableObject {
     private let webcam = WebcamController()
     private let confirmPanel = ConfirmPanelController()
     private let controlBar = ControlBarController()
+    private let volumeKeys = VolumeKeyInterceptor()
     private var stream: SCStream?
     private var recordingOutput: SCRecordingOutput?
     private var timer: Timer?
@@ -96,6 +99,19 @@ final class CaptureController: NSObject, ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _, _ in self?.registerHotKey() }
             .store(in: &cancellables)
+    }
+
+    /// The volume keys are only taken over while actually recording (not while
+    /// paused, finishing or encoding), and only if the user turned it on.
+    private func syncVolumeKeys() {
+        let wanted = state == .recording && settings.hideVolumeOverlay
+        if wanted {
+            if !volumeKeys.isRunning, !volumeKeys.start() {
+                errorMessage = "Hiding the volume overlay needs the Accessibility permission. Allow FoxCapture2 in System Settings → Privacy & Security → Accessibility; it then takes effect within a couple of seconds."
+            }
+        } else {
+            volumeKeys.stop()
+        }
     }
 
     private func registerHotKey() {

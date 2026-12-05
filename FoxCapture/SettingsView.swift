@@ -244,6 +244,10 @@ struct SettingsView: View {
             Toggle("Remember last selected area", isOn: $settings.rememberLastArea)
                 .font(.system(size: 12))
                 .toggleStyle(.checkbox)
+            Toggle("Hide the volume pop-up while recording", isOn: $settings.hideVolumeOverlay)
+                .font(.system(size: 12))
+                .toggleStyle(.checkbox)
+                .help("Volume keys still work, but macOS doesn't draw its overlay into the video. Needs the Accessibility permission.")
             HStack(spacing: 8) {
                 Toggle("After", isOn: $settings.pauseOnSilence)
                     .font(.system(size: 12))
@@ -270,7 +274,7 @@ struct SettingsView: View {
                 .frame(width: 80)
                 .disabled(!settings.pauseOnSilence)
             }
-            Text("With Remember on, Area skips the drag and shows your previous rectangle; use Reselect in the confirmation panel to pick a new one. Silence handling watches System Audio (so it needs that on). Pause waits for you to press Continue; Stop ends the recording and starts the re-encode if that is on, so a long unattended capture finishes by itself. Stop also ends a recording whose first \(settings.silenceSeconds) seconds are silent. When Stop ends a recording and re-encode is on, the silent tail is trimmed (\(Int(settings.silenceTrimSeconds)) s here) so only \(AppSettings.silenceKeptSeconds) seconds of silence remain.")
+            Text("With Remember on, Area skips the drag and shows your previous rectangle; use Reselect in the confirmation panel to pick a new one. Silence handling watches System Audio (so it needs that on). Pause waits for you to press Continue; Stop ends the recording and starts the re-encode if that is on, so a long unattended capture finishes by itself. Hide the volume pop-up changes the volume itself while recording (the keys work as usual, Option+Shift for fine steps) and needs the Accessibility permission; some outputs without software volume, such as HDMI monitors, still show the overlay. Stop also ends a recording whose first \(settings.silenceSeconds) seconds are silent. When Stop ends a recording and re-encode is on, the silent tail is trimmed (\(Int(settings.silenceTrimSeconds)) s here) so only \(AppSettings.silenceKeptSeconds) seconds of silence remain.")
                 .font(.system(size: 10))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

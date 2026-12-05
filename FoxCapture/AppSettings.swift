@@ -32,6 +32,11 @@ final class AppSettings: ObservableObject {
     @Published var silenceAction: String {
         didSet { UserDefaults.standard.set(silenceAction, forKey: "silenceAction") }
     }
+    /// Swallow the volume keys while recording so the macOS volume pop-up
+    /// never ends up in the video.
+    @Published var hideVolumeOverlay: Bool {
+        didSet { UserDefaults.standard.set(hideVolumeOverlay, forKey: "hideVolumeOverlay") }
+    }
     /// Clicking Area reuses the previously selected rectangle.
     @Published var rememberLastArea: Bool {
         didSet { UserDefaults.standard.set(rememberLastArea, forKey: "rememberLastArea") }
@@ -205,6 +210,7 @@ final class AppSettings: ObservableObject {
             "pauseOnSilence": false,
             "silenceAction": "pause",
             "silenceSeconds": 5,
+            "hideVolumeOverlay": false,
             "rememberLastArea": false,
             "outputPath": "",
             "resolution": "native",
@@ -241,6 +247,7 @@ final class AppSettings: ObservableObject {
         silenceAction = defaults.string(forKey: "silenceAction") ?? "pause"
         let storedSilence = defaults.integer(forKey: "silenceSeconds")
         silenceSeconds = Self.silenceSecondsChoices.contains(storedSilence) ? storedSilence : 5
+        hideVolumeOverlay = defaults.bool(forKey: "hideVolumeOverlay")
         rememberLastArea = defaults.bool(forKey: "rememberLastArea")
         outputPath = defaults.string(forKey: "outputPath") ?? ""
         resolution = defaults.string(forKey: "resolution") ?? "native"
