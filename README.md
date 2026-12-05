@@ -49,7 +49,7 @@ This is a fork of the orginal [FoxCapture](https://github.com/libracoder/foxcapt
 - **Menu bar control**: elapsed time in the bar; click the icon to stop
 - **History**: recent recordings in the popover with play / reveal / delete;
   files are plain timestamped mp4s in `~/Movies/FoxCapture` (configurable)
-- During screen recording it will automatically stop if only 15GB of freespace.  This is a MacOS built in protection so best to always have 50GB or 100GB or even 1TB of free disk space.  Maybe even 2TB free since harddisks are so cheap nowadays.
+- During screen recording it will automatically stop if only 15GB of freespace.  This is a MacOS built in protection so best to always have 50GB or more of free disk space.
 
 ## Build
 
