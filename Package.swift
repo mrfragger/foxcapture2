@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "FoxCapture",
+    name: "FoxCapture2",
     platforms: [.macOS("15.0")],
     targets: [
         .target(
@@ -10,9 +10,9 @@ let package = Package(
             path: "Sources"
         ),
         .executableTarget(
-            name: "FoxCapture",
+            name: "FoxCapture2",
             dependencies: ["FoxCaptureCore"],
-            path: "FoxCapture",
+            path: "FoxCapture2",
             exclude: ["Info.plist"]
         ),
         .testTarget(

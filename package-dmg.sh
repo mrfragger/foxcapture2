@@ -28,7 +28,7 @@ ln -s /Applications "$STAGING/Applications"
 
 rm -f "$DMG"
 hdiutil create \
-    -volname "FoxCapture" \
+    -volname "FoxCapture2" \
     -srcfolder "$STAGING" \
     -ov -format UDZO \
     "$DMG"
