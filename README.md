@@ -40,6 +40,12 @@ This is a fork of the orginal [FoxCapture](https://github.com/libracoder/foxcapt
   during the re-encode so only 2 seconds of silence remain (3 s cut for 5 s,
   8 s for 10 s, 13 s for 15 s). The original file is never modified, and
   manual stops are not trimmed
+- **Hide the volume pop-up while recording** (optional): the volume keys keep
+  working, but FoxCapture2 changes the volume itself during a recording so
+  macOS's overlay never appears in the video. Needs the Accessibility
+  permission (System Settings → Privacy & Security → Accessibility); outputs
+  without software volume (some HDMI/DisplayPort monitors) fall back to the
+  normal overlay. Option+Shift gives fine volume steps
 - **Menu bar control**: elapsed time in the bar; click the icon to stop
 - **History**: recent recordings in the popover with play / reveal / delete;
   files are plain timestamped mp4s in `~/Movies/FoxCapture` (configurable)
@@ -60,6 +66,7 @@ looked for in the app bundle, Homebrew, MacPorts and your PATH.
 - **Screen Recording** (System Settings → Privacy & Security → Screen &
   System Audio Recording) — prompted on first recording
 - **Microphone** — only if you enable mic narration
+- **Accessibility** — only if you enable "Hide the volume pop-up while recording"
 
 The app is signed with a stable identity, so permission grants survive
 rebuilds.

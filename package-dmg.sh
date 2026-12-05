@@ -3,7 +3,7 @@ set -e
 
 cd "$(dirname "$0")"
 
-APP="build/FoxCapture.app"
+APP="build/FoxCapture2.app"
 if [ ! -d "$APP" ]; then
     echo "App not found at $APP — run ./build.sh first." >&2
     exit 1
@@ -20,7 +20,7 @@ codesign --force --deep --sign - "$APP"
 if [ -z "${VERSION:-}" ]; then
     VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist" 2>/dev/null || echo "dev")
 fi
-DMG="build/FoxCapture-${VERSION}.dmg"
+DMG="build/FoxCapture2-${VERSION}.dmg"
 
 STAGING=$(mktemp -d)
 cp -R "$APP" "$STAGING/"
