@@ -18,7 +18,7 @@ BIN_DIR=$(swift build -c release $ARCH_FLAGS --show-bin-path)
 echo "Packaging app bundle from $BIN_DIR..."
 rm -rf build/FoxCapture2.app
 mkdir -p build/FoxCapture2.app/Contents/{MacOS,Resources}
-cp "$BIN_DIR/FoxCapture" build/FoxCapture2.app/Contents/MacOS/
+cp "$BIN_DIR/FoxCapture2" build/FoxCapture2.app/Contents/MacOS/
 cp FoxCapture/Info.plist build/FoxCapture2.app/Contents/
 if [ -f AppIcon.icns ]; then
     cp AppIcon.icns build/FoxCapture2.app/Contents/Resources/
