@@ -819,6 +819,7 @@ final class CaptureController: NSObject, ObservableObject {
 
         // Snapshot now: the user may change settings while this runs.
         let deleteOriginal = settings.reencodeDeleteOriginal
+        let started = Date()
         Task {
             let duration = await Self.duration(of: input)
             encoder.start(
@@ -828,7 +829,10 @@ final class CaptureController: NSObject, ObservableObject {
                 },
                 completion: { [weak self] outcome in
                     DispatchQueue.main.async {
-                        self?.finishReencode(outcome, of: encoder, input: input, deleteOriginal: deleteOriginal)
+                        self?.finishReencode(
+                            outcome, of: encoder, input: input,
+                            deleteOriginal: deleteOriginal, started: started
+                        )
                     }
                 }
             )
@@ -845,7 +849,7 @@ final class CaptureController: NSObject, ObservableObject {
         }
     }
 
-    private func finishReencode(_ outcome: Reencoder.Outcome, of encoder: Reencoder, input: URL, deleteOriginal: Bool) {
+    private func finishReencode(_ outcome: Reencoder.Outcome, of encoder: Reencoder, input: URL, deleteOriginal: Bool, started: Date) {
         guard reencoder === encoder else { return }
         if let activity = encodeActivity {
             ProcessInfo.processInfo.endActivity(activity)
@@ -862,15 +866,16 @@ final class CaptureController: NSObject, ObservableObject {
             let before = Self.fileSize(of: input)
             let after = Self.fileSize(of: output)
             let sizes = "\(Self.format(bytes: before)) → \(Self.format(bytes: after))"
+            let took = "took \(Reencoder.formatElapsed(Date().timeIntervalSince(started)))"
             if before > 0, after < before {
                 let saved = Int((1 - Double(after) / Double(before)) * 100)
-                infoMessage = "Re-encoded: \(sizes) (\(saved)% smaller)."
+                infoMessage = "Re-encoded: \(sizes) (\(saved)% smaller), \(took)."
                 // Only drop the original when the new file is really smaller.
                 if deleteOriginal {
                     try? FileManager.default.trashItem(at: input, resultingItemURL: nil)
                 }
             } else {
-                infoMessage = "Re-encoded: \(sizes). The new file is not smaller, so the original was kept."
+                infoMessage = "Re-encoded: \(sizes). The new file is not smaller, so the original was kept (\(took))."
             }
         case .cancelled:
             infoMessage = "Re-encode cancelled. The original recording was kept."

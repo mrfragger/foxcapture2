@@ -209,6 +209,15 @@ public final class Reencoder {
         return duration - trimEnd
     }
 
+    /// "13s", "1m 22s" or "1h 2m 5s", for the result line.
+    public static func formatElapsed(_ interval: TimeInterval) -> String {
+        let total = max(0, Int(interval.rounded()))
+        let (hours, minutes, seconds) = (total / 3600, total % 3600 / 60, total % 60)
+        if hours > 0 { return "\(hours)h \(minutes)m \(seconds)s" }
+        if minutes > 0 { return "\(minutes)m \(seconds)s" }
+        return "\(seconds)s"
+    }
+
     /// "<name> (compressed).mp4" next to the original, numbered if taken.
     public static func outputURL(for input: URL, fileManager: FileManager = .default) -> URL {
         let folder = input.deletingLastPathComponent()

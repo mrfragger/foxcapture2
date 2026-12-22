@@ -151,6 +151,12 @@ final class ReencoderTests: XCTestCase {
         )
     }
 
+    func testFormatElapsed() {
+        XCTAssertEqual(Reencoder.formatElapsed(13), "13s")
+        XCTAssertEqual(Reencoder.formatElapsed(82), "1m 22s")
+        XCTAssertEqual(Reencoder.formatElapsed(3725), "1h 2m 5s")
+    }
+
     func testErrorMessageUsesTheLastLinesOfStderr() {
         let tail = Data("noise\nUnknown encoder 'libx265'\n\n".utf8)
         XCTAssertEqual(Reencoder.message(from: tail, status: 1), "noise Unknown encoder 'libx265'")

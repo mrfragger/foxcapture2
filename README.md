@@ -48,10 +48,12 @@ This is a fork of the orginal [FoxCapture](https://github.com/libracoder/foxcapt
   during the re-encode so only 2 seconds of silence remain (3 s cut for 5 s,
   8 s for 10 s, 13 s for 15 s). The original file is never modified, and
   manual stops are not trimmed
-- Example routine: open FoxCapture2, press Enter (Area), press Enter (starts recording), wait for the red timer in the menu bar, then press Space (to start playback).
+- Example routine: open FoxCapture2, press Enter (Area), press Enter (starts recording), 
+ wait for the red timer in the menu bar, then press Space (to start playback).
 - **Hide the volume pop-up while recording** (optional): the volume keys keep
   working, but FoxCapture2 changes the volume itself during a recording so
-  macOS's overlay never appears in the video. Needs the Accessibility
+  macOS's overlay never appears in the video. Even if one turns volume all the way off
+  it still records same volume level. Needs the Accessibility
   permission (System Settings → Privacy & Security → Accessibility); outputs
   without software volume (some HDMI/DisplayPort monitors) fall back to the
   normal overlay. Option+Shift gives fine volume steps
