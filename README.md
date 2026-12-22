@@ -31,6 +31,14 @@ This is a fork of the orginal [FoxCapture](https://github.com/libracoder/foxcapt
 
 ![](settings.jpg)
 
+- **5 s countdown** (optional): the capture warms up while it counts, and the
+  file starts at zero. Cancel from the countdown box, the menu bar icon or the
+  shortcut
+- **Focus an app** when recording starts: the app you were just using (default),
+  a chosen running app, or leave focus alone, so its own keys (such as Space to
+  play) work straight away
+- **Return repeats your last choice**: the last-clicked Area, Screen or Webcam
+  button is highlighted
 - **Remember last area** (optional): Area reuses your previous rectangle —
   confirm it, or hit Reselect to drag a new one
 - **On silence: Pause or Stop** (optional): after 5, 10 or 15 seconds
@@ -40,6 +48,7 @@ This is a fork of the orginal [FoxCapture](https://github.com/libracoder/foxcapt
   during the re-encode so only 2 seconds of silence remain (3 s cut for 5 s,
   8 s for 10 s, 13 s for 15 s). The original file is never modified, and
   manual stops are not trimmed
+- Example routine: open FoxCapture2, press Enter (Area), press Enter (starts recording), wait for the red timer in the menu bar, then press Space (to start playback).
 - **Hide the volume pop-up while recording** (optional): the volume keys keep
   working, but FoxCapture2 changes the volume itself during a recording so
   macOS's overlay never appears in the video. Needs the Accessibility

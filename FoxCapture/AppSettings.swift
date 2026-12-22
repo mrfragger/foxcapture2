@@ -41,6 +41,27 @@ final class AppSettings: ObservableObject {
     @Published var rememberLastArea: Bool {
         didSet { UserDefaults.standard.set(rememberLastArea, forKey: "rememberLastArea") }
     }
+    /// Count down before recording; the capture warms up meanwhile.
+    @Published var countdownEnabled: Bool {
+        didSet { UserDefaults.standard.set(countdownEnabled, forKey: "countdownEnabled") }
+    }
+    static let focusPrevious = "previous"
+    static let focusNone = "none"
+    /// App to focus when recording starts: a bundle identifier, or one of
+    /// `focusPrevious` / `focusNone`.
+    @Published var focusApp: String {
+        didSet { UserDefaults.standard.set(focusApp, forKey: "focusApp") }
+    }
+    /// Display name of `focusApp`, so it can be shown while not running.
+    var focusAppName: String {
+        get { UserDefaults.standard.string(forKey: "focusAppName") ?? focusApp }
+        set { UserDefaults.standard.set(newValue, forKey: "focusAppName") }
+    }
+    /// Last record button clicked ("area", "screen" or "webcam"); Return
+    /// presses it again.
+    @Published var lastMode: String {
+        didSet { UserDefaults.standard.set(lastMode, forKey: "lastMode") }
+    }
     /// Last area the user selected (not published: nothing in the UI shows it).
     var lastArea: RememberedArea? {
         get { RememberedArea.decode(UserDefaults.standard.data(forKey: "lastArea")) }
@@ -212,6 +233,9 @@ final class AppSettings: ObservableObject {
             "silenceSeconds": 5,
             "hideVolumeOverlay": false,
             "rememberLastArea": false,
+            "countdownEnabled": false,
+            "focusApp": Self.focusPrevious,
+            "lastMode": "area",
             "outputPath": "",
             "resolution": "native",
             "reencodeEnabled": false,
@@ -249,6 +273,9 @@ final class AppSettings: ObservableObject {
         silenceSeconds = Self.silenceSecondsChoices.contains(storedSilence) ? storedSilence : 5
         hideVolumeOverlay = defaults.bool(forKey: "hideVolumeOverlay")
         rememberLastArea = defaults.bool(forKey: "rememberLastArea")
+        countdownEnabled = defaults.bool(forKey: "countdownEnabled")
+        focusApp = defaults.string(forKey: "focusApp") ?? Self.focusPrevious
+        lastMode = defaults.string(forKey: "lastMode") ?? "area"
         outputPath = defaults.string(forKey: "outputPath") ?? ""
         resolution = defaults.string(forKey: "resolution") ?? "native"
         reencodeEnabled = defaults.bool(forKey: "reencodeEnabled")

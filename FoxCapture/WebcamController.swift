@@ -24,9 +24,9 @@ final class WebcamController: NSObject, AVCaptureFileOutputRecordingDelegate {
         await MainActor.run { showBubble(region: region, diameter: diameter) }
     }
 
-    /// Records the camera to a file and shows the bubble as a self-monitor.
-    /// The file gets the raw camera feed, not the bubble.
-    func startRecording(to url: URL, withAudio: Bool, region: CGRect, diameter: CGFloat) async throws {
+    /// Gets the camera running and shows the bubble as a self-monitor, ready
+    /// for `beginRecording`. The file gets the raw camera feed, not the bubble.
+    func prepareRecording(withAudio: Bool, region: CGRect, diameter: CGFloat) async throws {
         try configureSession(withAudio: withAudio)
         let output = AVCaptureMovieFileOutput()
         guard session.canAddOutput(output) else { throw CaptureError.noCamera }
@@ -34,7 +34,10 @@ final class WebcamController: NSObject, AVCaptureFileOutputRecordingDelegate {
         movieOutput = output
         await startSession()
         await MainActor.run { showBubble(region: region, diameter: diameter) }
-        output.startRecording(to: url, recordingDelegate: self)
+    }
+
+    func beginRecording(to url: URL) {
+        movieOutput?.startRecording(to: url, recordingDelegate: self)
     }
 
     func pauseRecording() {

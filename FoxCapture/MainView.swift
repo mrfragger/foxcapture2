@@ -93,41 +93,9 @@ struct MainView: View {
                 }
             } else {
                 HStack(spacing: 8) {
-                    Button(action: { controller.recordArea() }) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "rectangle.dashed")
-                            Text("Area")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(controller.state != .idle)
-
-                    Button(action: { controller.recordFullScreen() }) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "display")
-                            Text("Screen")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(controller.state != .idle)
-
-                    Button(action: { controller.recordWebcam() }) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "camera")
-                            Text("Webcam")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(controller.state != .idle)
+                    modeButton("Area", icon: "rectangle.dashed", mode: "area") { controller.recordArea() }
+                    modeButton("Screen", icon: "display", mode: "screen") { controller.recordFullScreen() }
+                    modeButton("Webcam", icon: "camera", mode: "webcam") { controller.recordWebcam() }
                 }
             }
 
@@ -160,6 +128,8 @@ struct MainView: View {
             .font(.system(size: 11))
             .toggleStyle(.checkbox)
             .disabled(controller.state != .idle)
+
+            startOptions
 
             // Not disabled while recording: the choice is read when you stop.
             HStack(spacing: 14) {
@@ -230,6 +200,78 @@ struct MainView: View {
             }
         }
         .padding(12)
+    }
+
+    private var startOptions: some View {
+        HStack(spacing: 14) {
+            Toggle("\(CaptureController.countdownSeconds) s countdown", isOn: $settings.countdownEnabled)
+                .toggleStyle(.checkbox)
+                .help("Count down before recording, so the capture is warmed up and starts on time")
+            Picker("Focus:", selection: focusSelection) {
+                Text("Previous app").tag(AppSettings.focusPrevious)
+                Text("Don't change").tag(AppSettings.focusNone)
+                Divider()
+                ForEach(focusableApps, id: \.id) { app in
+                    Text(app.name).tag(app.id)
+                }
+            }
+            .pickerStyle(.menu)
+            .frame(maxWidth: 200)
+            .help("App that gets the keyboard when recording starts")
+            Spacer()
+        }
+        .font(.system(size: 11))
+        .disabled(controller.state != .idle)
+    }
+
+    /// The last-clicked button is the blue one, and Return presses it.
+    @ViewBuilder
+    private func modeButton(_ title: String, icon: String, mode: String, action: @escaping () -> Void) -> some View {
+        let button = Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+        }
+        .disabled(controller.state != .idle)
+
+        if settings.lastMode == mode {
+            button
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+        } else {
+            button.buttonStyle(.bordered)
+        }
+    }
+
+    /// Running apps with a Dock icon, plus the chosen one if it has quit.
+    private var focusableApps: [(id: String, name: String)] {
+        var names: [String: String] = [:]
+        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+            guard let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier else { continue }
+            names[id] = app.localizedName ?? id
+        }
+        let chosen = settings.focusApp
+        if chosen != AppSettings.focusPrevious, chosen != AppSettings.focusNone, names[chosen] == nil {
+            names[chosen] = settings.focusAppName
+        }
+        return names.map { (id: $0.key, name: $0.value) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private var focusSelection: Binding<String> {
+        Binding(
+            get: { settings.focusApp },
+            set: { id in
+                if let app = focusableApps.first(where: { $0.id == id }) {
+                    settings.focusAppName = app.name
+                }
+                settings.focusApp = id
+            }
+        )
     }
 
     private var historySection: some View {

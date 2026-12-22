@@ -54,10 +54,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
 
         controller.$state
-            .combineLatest(controller.$elapsed, controller.$encodeProgress)
+            .combineLatest(controller.$elapsed, controller.$encodeProgress, controller.$countdown)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] state, elapsed, encodeProgress in
-                self?.updateStatusItem(state: state, elapsed: elapsed, encodeProgress: encodeProgress)
+            .sink { [weak self] state, elapsed, encodeProgress, countdown in
+                self?.updateStatusItem(state: state, elapsed: elapsed, encodeProgress: encodeProgress, countdown: countdown)
             }
             .store(in: &cancellables)
     }
@@ -66,12 +66,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         controller.stopReencodeForQuit()
     }
 
-    private func updateStatusItem(state: CaptureController.State, elapsed: TimeInterval, encodeProgress: Double?) {
+    private func updateStatusItem(state: CaptureController.State, elapsed: TimeInterval, encodeProgress: Double?, countdown: Int?) {
         guard let button = statusItem.button else { return }
         switch state {
         case .recording:
             button.image = Self.icon(named: "record.circle.fill", color: .systemRed)
             button.title = " " + Self.format(elapsed)
+        case .starting:
+            button.image = Self.icon(named: "timer", color: .systemOrange)
+            button.title = countdown.map { $0 > 0 ? " \($0)" : " …" } ?? ""
         case .paused:
             button.image = Self.icon(named: "pause.circle.fill", color: .systemOrange)
             button.title = " " + Self.format(elapsed)
@@ -132,12 +135,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             controller.cancelSelection()
             return
         }
+        // During the countdown the status item calls the recording off.
+        if controller.state == .starting {
+            controller.cancelStart()
+            return
+        }
         guard let button = statusItem.button else { return }
         if popover.isShown {
             popover.performClose(nil)
+            // Opening took the keyboard; give it back.
+            if controller.state == .idle {
+                Task { @MainActor in self.controller.focusChosenApp(AppSettings.focusPrevious) }
+            }
         } else {
             controller.refresh()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            // Without this, Return would still go to the app behind.
+            NSApp.activate(ignoringOtherApps: true)
             popover.contentViewController?.view.window?.makeKey()
         }
     }

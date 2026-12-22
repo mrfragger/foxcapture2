@@ -11,6 +11,8 @@ final class CaptureController: NSObject, ObservableObject {
         case idle
         case selecting
         case confirming
+        /// Warming up the capture, with or without a visible countdown.
+        case starting
         case recording
         case paused
         case finishing
@@ -37,6 +39,18 @@ final class CaptureController: NSObject, ObservableObject {
     @Published var encodeProgress: Double?
     /// Neutral result line, e.g. how much smaller the re-encoded file is.
     @Published var infoMessage: String?
+    /// Seconds left before recording begins (0 = still warming up); nil
+    /// when no countdown is running.
+    @Published var countdown: Int?
+
+    static let countdownSeconds = 5
+
+    private var startTask: Task<Void, Never>?
+    /// A stream or output error that arrived while still starting.
+    private var startError: Error?
+    private var outputDidStart = false
+    /// The app that was in front before FoxCapture, for "Previous app".
+    private var lastExternalApp: NSRunningApplication?
 
     private var pending: PendingRecording?
     private var reencoder: Reencoder?
@@ -51,6 +65,7 @@ final class CaptureController: NSObject, ObservableObject {
     private let webcam = WebcamController()
     private let confirmPanel = ConfirmPanelController()
     private let controlBar = ControlBarController()
+    private let countdownPanel = CountdownPanelController()
     private let volumeKeys = VolumeKeyInterceptor()
     private var stream: SCStream?
     private var recordingOutput: SCRecordingOutput?
@@ -99,6 +114,54 @@ final class CaptureController: NSObject, ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _, _ in self?.registerHotKey() }
             .store(in: &cancellables)
+
+        trackFrontmostApp()
+    }
+
+    // MARK: - App focus
+
+    private func trackFrontmostApp() {
+        remember(NSWorkspace.shared.frontmostApplication)
+        NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.didActivateApplicationNotification)
+            .sink { [weak self] note in
+                self?.remember(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func remember(_ app: NSRunningApplication?) {
+        guard let app, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        lastExternalApp = app
+    }
+
+    /// Gives keyboard focus to the app chosen under "Focus", so its own
+    /// shortcuts (e.g. Space for play) work without clicking it first.
+    @MainActor
+    func focusChosenApp(_ override: String? = nil) {
+        let choice = override ?? settings.focusApp
+        let app: NSRunningApplication?
+        switch choice {
+        case AppSettings.focusNone: return
+        case AppSettings.focusPrevious: app = lastExternalApp
+        default: app = NSRunningApplication.runningApplications(withBundleIdentifier: choice).first
+        }
+        guard let app, !app.isTerminated else {
+            if choice != AppSettings.focusPrevious {
+                infoMessage = "\(settings.focusAppName) is not running, so focus was not changed."
+            }
+            return
+        }
+        // Handing over focus directly works while FoxCapture is in front.
+        // For a named app, "open" also restores a minimized window.
+        if choice == AppSettings.focusPrevious, NSApp.isActive {
+            NSApp.yieldActivation(to: app)
+            app.activate(from: .current, options: [])
+        } else if !app.isActive, let url = app.bundleURL {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+        }
     }
 
     /// The volume keys are only taken over while actually recording (not while
@@ -131,6 +194,8 @@ final class CaptureController: NSObject, ObservableObject {
             confirmStart()
         case .idle:
             startFromHotKey()
+        case .starting:
+            cancelStart()
         case .selecting:
             cancelSelection()
         case .finishing, .encoding:
@@ -153,16 +218,62 @@ final class CaptureController: NSObject, ObservableObject {
             }
         case "webcam":
             guard let screen = screenUnderMouse() else { return }
-            Task { await self.beginWebcam(on: screen) }
+            launch(.webcam(screen))
         default:
             guard let screen = screenUnderMouse() else { return }
-            Task { await self.begin(screen: screen, areaViewRect: nil) }
+            launch(.screen(screen, areaViewRect: nil))
         }
     }
 
     private func startAreaRecording(screen: NSScreen, rect: CGRect) {
         controlBar.show(on: screen, nearSelection: rect, controller: self)
-        Task { await self.begin(screen: screen, areaViewRect: rect) }
+        launch(.screen(screen, areaViewRect: rect))
+    }
+
+    /// Common path for every start. The state changes right away, so a second
+    /// click or shortcut press can't start a second capture meanwhile.
+    private func launch(_ recording: PendingRecording) {
+        guard state == .idle || state == .confirming || state == .selecting else { return }
+        state = .starting
+        errorMessage = nil
+        infoMessage = nil
+        startError = nil
+        countdown = settings.countdownEnabled ? Self.countdownSeconds : nil
+        startTask = Task { @MainActor in
+            switch recording {
+            case .screen(let screen, let rect):
+                await self.begin(screen: screen, areaViewRect: rect)
+            case .webcam(let screen):
+                await self.beginWebcam(on: screen)
+            }
+        }
+    }
+
+    /// Calls off a recording that is still counting down.
+    func cancelStart() {
+        guard state == .starting, countdown != nil else { return }
+        startTask?.cancel()
+    }
+
+    @MainActor
+    private func runCountdown() async throws {
+        guard countdown != nil else { return }
+        for remaining in stride(from: Self.countdownSeconds, through: 1, by: -1) {
+            countdown = remaining
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        countdown = 0
+    }
+
+    /// Waits (bounded) until the file is really being written, so the red
+    /// timer is an honest "go" signal.
+    @MainActor
+    private func waitForRecordingStart() async throws {
+        for _ in 0..<100 { // up to ~5 s
+            if let startError { throw startError }
+            if outputDidStart { return }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
     }
 
     // MARK: - Entry points
@@ -170,11 +281,13 @@ final class CaptureController: NSObject, ObservableObject {
     /// Records the screen the pointer is currently on.
     func recordFullScreen() {
         guard state == .idle, let screen = screenUnderMouse() else { return }
+        settings.lastMode = "screen"
         confirm(.screen(screen, areaViewRect: nil), title: "Record this screen?", selection: nil, on: screen)
     }
 
     func recordArea() {
         guard state == .idle else { return }
+        settings.lastMode = "area"
         // With "Remember last selected area" the previous rectangle is
         // already set: go straight to the confirmation (which has a
         // Reselect button) instead of making the user drag it again.
@@ -244,6 +357,7 @@ final class CaptureController: NSObject, ObservableObject {
     /// Records just the camera to a file, with the bubble as a self-monitor.
     func recordWebcam() {
         guard state == .idle, let screen = screenUnderMouse() else { return }
+        settings.lastMode = "webcam"
         confirm(.webcam(screen), title: "Record your webcam?", selection: nil, on: screen)
     }
 
@@ -274,21 +388,14 @@ final class CaptureController: NSObject, ObservableObject {
         confirmPanel.hide()
         pendingTitle = nil
         self.pending = nil
-        NotificationCenter.default.post(name: .dismissPopover, object: nil)
-        Task {
-            switch pending {
-            case .screen(let screen, let rect):
-                if let rect {
-                    // The confirm panel's spot becomes the recording control
-                    // bar (timer, pause, stop). Shown before the capture's
-                    // exclusion snapshot, so it stays out of the video.
-                    await MainActor.run { self.controlBar.show(on: screen, nearSelection: rect, controller: self) }
-                }
-                await self.begin(screen: screen, areaViewRect: rect)
-            case .webcam(let screen):
-                await self.beginWebcam(on: screen)
-            }
+        // The confirm panel's spot becomes the recording control bar (timer,
+        // pause, stop). Shown before the capture's exclusion snapshot, so it
+        // stays out of the video.
+        if case .screen(let screen, let rect?) = pending {
+            controlBar.show(on: screen, nearSelection: rect, controller: self)
         }
+        launch(pending)
+        NotificationCenter.default.post(name: .dismissPopover, object: nil)
     }
 
     func cancelPending() {
@@ -310,6 +417,7 @@ final class CaptureController: NSObject, ObservableObject {
         case .idle: recordArea()
         case .recording, .paused: stop()
         case .selecting: cancelSelection()
+        case .starting: cancelStart()
         case .confirming, .finishing, .encoding: break
         }
     }
@@ -414,6 +522,7 @@ final class CaptureController: NSObject, ObservableObject {
         if let sessionScreen {
             NotificationCenter.default.post(name: .dismissPopover, object: nil)
             Task {
+                await self.focusChosenApp()
                 do {
                     let stream = try await buildStream(screen: sessionScreen, areaViewRect: sessionRect)
                     segmentIndex += 1
@@ -443,6 +552,7 @@ final class CaptureController: NSObject, ObservableObject {
         }
     }
 
+    @MainActor
     private func beginWebcam(on screen: NSScreen) async {
         do {
             guard await AVCaptureDevice.requestAccess(for: .video) else {
@@ -452,29 +562,38 @@ final class CaptureController: NSObject, ObservableObject {
                 _ = await AVCaptureDevice.requestAccess(for: .audio)
             }
 
+            focusChosenApp()
+            if countdown != nil {
+                countdownPanel.show(on: screen, nearSelection: nil, controller: self)
+            }
+            async let ticking: Void = runCountdown()
+
+            // The camera warms up while the countdown runs.
             let url = store.newCaptureURL(suffix: "Webcam", fileExtension: "mov")
-            try await webcam.startRecording(
-                to: url,
+            try await webcam.prepareRecording(
                 withAudio: settings.micEnabled,
                 region: screen.visibleFrame,
                 diameter: CGFloat(settings.webcamBubbleSize)
             )
+            try await ticking
+            try Task.checkCancellation()
+            countdownPanel.hide()
+            countdown = nil
+
+            webcam.beginRecording(to: url)
             currentURL = url
             accumulated = 0
             startedAt = Date()
-
-            await MainActor.run {
-                self.errorMessage = nil
-                self.infoMessage = nil
-                self.elapsed = 0
-                self.state = .recording
-                self.startSessionTimer()
-            }
+            elapsed = 0
+            state = .recording
+            startSessionTimer()
         } catch {
+            countdownPanel.hide()
+            countdown = nil
             await webcam.stopAll()
-            await MainActor.run {
-                self.state = .idle
-                self.errorMessage = Self.describe(error)
+            state = .idle
+            if !(error is CancellationError) {
+                errorMessage = Self.describe(error)
             }
         }
     }
@@ -490,7 +609,10 @@ final class CaptureController: NSObject, ObservableObject {
 
     // MARK: - Capture
 
+    @MainActor
     private func begin(screen: NSScreen, areaViewRect: CGRect?) async {
+        var capturing: SCStream?
+        var firstSegmentURL: URL?
         do {
             if settings.micEnabled {
                 let granted = await AVCaptureDevice.requestAccess(for: .audio)
@@ -504,12 +626,20 @@ final class CaptureController: NSObject, ObservableObject {
                 _ = await AVCaptureDevice.requestAccess(for: .video)
             }
 
-            // The mask goes up BEFORE the shareable-content fetch so it can be
-            // excluded from the capture by window ID. The cursor highlight is
-            // created after the capture starts, so it stays IN the video.
+            // After the permission dialogs, which would take focus back.
+            focusChosenApp()
+
+            // The mask and countdown go up BEFORE the shareable-content fetch
+            // so they can be excluded from the capture by window ID. The
+            // cursor highlight is created later, so it stays IN the video.
             if let rect = areaViewRect {
-                await MainActor.run { self.recordingMask.show(on: screen, selection: rect) }
+                recordingMask.show(on: screen, selection: rect)
             }
+            let warmUp = countdown != nil
+            if warmUp {
+                countdownPanel.show(on: screen, nearSelection: areaViewRect, controller: self)
+            }
+            async let ticking: Void = runCountdown()
 
             sessionScreen = screen
             sessionRect = areaViewRect
@@ -518,72 +648,102 @@ final class CaptureController: NSObject, ObservableObject {
             sessionID = UUID()
             segmentIndex = 0
             let firstSegment = segmentURL(0)
+            firstSegmentURL = firstSegment
             segments = [firstSegment]
-            let finalURL = store.newCaptureURL()
-            self.finalURL = finalURL
 
             let output = SCRecordingOutput(configuration: makeOutputConfiguration(url: firstSegment), delegate: self)
-            try stream.addRecordingOutput(output)
-            try await stream.startCapture()
-
-            self.stream = stream
-            self.recordingOutput = output
-            self.currentURL = finalURL
-            self.accumulated = 0
-            self.startedAt = Date()
-
-            await MainActor.run {
-                self.errorMessage = nil
-                self.infoMessage = nil
-                self.elapsed = 0
-                self.pauseReason = nil
-                self.pendingTrimSeconds = 0
-                self.silence.setDuration(TimeInterval(self.settings.silenceSeconds))
-                self.silence.reset(at: ProcessInfo.processInfo.systemUptime)
-                self.silenceMonitoring = self.wantsSilenceMonitoring
-                self.state = .recording
-                if self.settings.highlightEnabled {
-                    self.cursorHighlight.show(
-                        color: AppSettings.color(named: self.settings.highlightColor),
-                        sizePercent: self.settings.highlightSize,
-                        opacityPercent: self.settings.highlightOpacity
-                    )
-                }
-                if self.settings.clickEffectEnabled || self.settings.clickSoundLeft || self.settings.clickSoundRight {
-                    self.clickEffects.start(
-                        leftColor: AppSettings.color(named: self.settings.clickLeftColor),
-                        rightColor: AppSettings.color(named: self.settings.clickRightColor),
-                        sizePercent: self.settings.clickEffectSize,
-                        visual: self.settings.clickEffectEnabled,
-                        leftClickSound: self.settings.clickSoundLeft,
-                        rightClickSound: self.settings.clickSoundRight
-                    )
-                }
-                self.startSessionTimer()
+            outputDidStart = false
+            // With a countdown the capture runs first with nothing being
+            // written, and the file is attached when the count reaches zero.
+            if !warmUp {
+                try stream.addRecordingOutput(output)
             }
+            try await stream.startCapture()
+            capturing = stream
+            self.stream = stream
 
+            let wantsBubble = settings.webcamOverlay
+                && AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+            let bubbleRegion = areaViewRect.map {
+                CGRect(
+                    x: screen.frame.minX + $0.minX,
+                    y: screen.frame.minY + $0.minY,
+                    width: $0.width,
+                    height: $0.height
+                )
+            } ?? screen.visibleFrame
             // The PiP bubble goes up after the capture started, so it is in
             // the video (our windows that existed earlier are excluded).
-            if settings.webcamOverlay, AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
-                let region: CGRect
-                if let rect = areaViewRect {
-                    region = CGRect(
-                        x: screen.frame.minX + rect.minX,
-                        y: screen.frame.minY + rect.minY,
-                        width: rect.width,
-                        height: rect.height
-                    )
-                } else {
-                    region = screen.visibleFrame
-                }
-                try? await webcam.startPreview(region: region, diameter: CGFloat(settings.webcamBubbleSize))
+            if warmUp, wantsBubble {
+                try? await webcam.startPreview(region: bubbleRegion, diameter: CGFloat(settings.webcamBubbleSize))
+            }
+
+            try await ticking
+            try Task.checkCancellation()
+            if let startError { throw startError }
+            countdownPanel.hide()
+            countdown = nil
+            if warmUp {
+                try stream.addRecordingOutput(output)
+            }
+            try await waitForRecordingStart()
+
+            let finalURL = store.newCaptureURL()
+            self.finalURL = finalURL
+            recordingOutput = output
+            currentURL = finalURL
+            accumulated = 0
+            startedAt = Date()
+
+            elapsed = 0
+            pauseReason = nil
+            pendingTrimSeconds = 0
+            silence.setDuration(TimeInterval(settings.silenceSeconds))
+            silence.reset(at: ProcessInfo.processInfo.systemUptime)
+            silenceMonitoring = wantsSilenceMonitoring
+            state = .recording
+            if settings.highlightEnabled {
+                cursorHighlight.show(
+                    color: AppSettings.color(named: settings.highlightColor),
+                    sizePercent: settings.highlightSize,
+                    opacityPercent: settings.highlightOpacity
+                )
+            }
+            if settings.clickEffectEnabled || settings.clickSoundLeft || settings.clickSoundRight {
+                clickEffects.start(
+                    leftColor: AppSettings.color(named: settings.clickLeftColor),
+                    rightColor: AppSettings.color(named: settings.clickRightColor),
+                    sizePercent: settings.clickEffectSize,
+                    visual: settings.clickEffectEnabled,
+                    leftClickSound: settings.clickSoundLeft,
+                    rightClickSound: settings.clickSoundRight
+                )
+            }
+            startSessionTimer()
+
+            if !warmUp, wantsBubble {
+                try? await webcam.startPreview(region: bubbleRegion, diameter: CGFloat(settings.webcamBubbleSize))
             }
         } catch {
-            await MainActor.run {
-                self.recordingMask.hide()
-                self.controlBar.hide()
-                self.state = .idle
-                self.errorMessage = Self.describe(error)
+            let cause = startError ?? error
+            countdownPanel.hide()
+            countdown = nil
+            if let capturing {
+                try? await capturing.stopCapture()
+            }
+            await webcam.stopAll()
+            if let firstSegmentURL {
+                try? FileManager.default.removeItem(at: firstSegmentURL)
+            }
+            stream = nil
+            segments = []
+            sessionScreen = nil
+            sessionRect = nil
+            recordingMask.hide()
+            controlBar.hide()
+            state = .idle
+            if !(cause is CancellationError), !Self.isAlreadyStopped(cause) {
+                errorMessage = Self.describe(cause)
             }
         }
     }
@@ -915,7 +1075,10 @@ enum CaptureError: LocalizedError {
 extension CaptureController: SCStreamDelegate {
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         DispatchQueue.main.async {
-            if self.state == .recording {
+            if self.state == .starting {
+                self.startError = error
+                self.startTask?.cancel()
+            } else if self.state == .recording {
                 if !Self.isAlreadyStopped(error) {
                     self.errorMessage = Self.describe(error)
                 }
@@ -936,6 +1099,12 @@ extension CaptureController: SCStreamOutput {
 }
 
 extension CaptureController: SCRecordingOutputDelegate {
+    func recordingOutputDidStartRecording(_ recordingOutput: SCRecordingOutput) {
+        DispatchQueue.main.async {
+            self.outputDidStart = true
+        }
+    }
+
     func recordingOutputDidFinishRecording(_ recordingOutput: SCRecordingOutput) {
         DispatchQueue.main.async {
             self.outputDidFinish = true
@@ -946,7 +1115,9 @@ extension CaptureController: SCRecordingOutputDelegate {
         DispatchQueue.main.async {
             self.errorMessage = Self.describe(error)
             self.outputDidFinish = true
-            if self.state == .recording {
+            if self.state == .starting {
+                self.startError = error
+            } else if self.state == .recording {
                 self.stop()
             }
         }
