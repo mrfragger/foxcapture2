@@ -104,8 +104,15 @@ struct RecordingControlBar: View {
             Circle()
                 .fill(isPaused ? Color.orange : Color.red)
                 .frame(width: 8, height: 8)
-            Text(AppDelegate.format(controller.elapsed))
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
+            // The window is sized once, at 0:00, so room for the longest time
+            // is reserved by an invisible placeholder.
+            ZStack(alignment: .leading) {
+                Text("0:00:00").hidden()
+                Text(AppDelegate.format(controller.elapsed))
+            }
+            .font(.system(size: 12, weight: .medium, design: .monospaced))
+            .lineLimit(1)
+            .fixedSize()
 
             Button(action: { isPaused ? controller.resume() : controller.pause() }) {
                 // Icon only, and no tooltip: one could show up in the video.
